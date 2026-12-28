@@ -275,7 +275,7 @@ reset();
 const timer = new THREE.Timer(); let sharp = Math.min(devicePixelRatio, 2), lag = 0;
 renderer.setAnimationLoop(now => {
   timer.update(now);
-  const dt = Math.min(timer.getDelta(), .05);
+  const dt = clamp(timer.getDelta(), 0, .05);       // 首帧时间戳可能早于计时起点，负值会把袋子放大到出画
   lag = clamp(lag + (dt > .0215 && dt < .05 ? dt : -dt), 0, 2); if (lag > 1.2 && sharp > 1.25) { sharp -= .25; lag = 0; renderer.setPixelRatio(sharp); }       // 设备吃力就降一点清晰度，保住手感
   squeeze(dt); moveCrumbs(dt);
   tea.update(dt); const juice = fruit.update(dt); sound.knead(...(juice[0] > wetness[0] ? juice : wetness));
