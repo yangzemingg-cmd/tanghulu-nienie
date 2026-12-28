@@ -8,8 +8,9 @@ import { Relief, inGroup, solid } from './ground.js';
 import { tea, splash } from './tea.js';
 
 export const table = new THREE.Group();
+export const hooks = { arrived() {} };          // 贴图到一张就先送进显卡一张
 const load = (url, repeat, srgb) => {
-  const t = new THREE.TextureLoader().load(url);
+  const t = new THREE.TextureLoader().load(url, t => hooks.arrived(t));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 8;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;

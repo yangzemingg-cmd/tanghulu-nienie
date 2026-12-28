@@ -1,13 +1,16 @@
 // 两层声音，颗粒全部切自真实录音：脆壳 = 咬碎薯片，揉捏 = 揉湿面团
+import { loaded } from './pack.js';
+
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.random() * a.length | 0];
 const clamp = v => Math.max(-1, Math.min(1, v));
 
-let ctx, out, dry, wet, dull, buffer, map, nextWet = 0;
-Promise.all([
-  fetch('sounds/squeeze.wav', { priority: 'low' }).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)),
-  fetch('sounds/squeeze.json').then(r => r.json()),
-]).then(([b, m]) => { buffer = b; map = m; }).catch(e => console.error('音效加载失败', e));
+let ctx, out, dry, wet, dull, map, nextWet = 0;
+// 画面素材下完再下声音，不抢开场的网速：前 9.2 秒是脆声，趁着色器还在准备时先到；后面是湿的那段
+const CUT = 9.2, parts = [], failed = e => console.error('音效加载失败', e);
+const load = (url, i) => fetch(url).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)).then(b => { parts[i] = b; });
+fetch('sounds/squeeze.json').then(r => r.json()).then(m => { map = m; }).catch(failed);
+loaded.then(() => load('sounds/crisp.flac', 0)).then(() => load('sounds/wet.flac', 1)).catch(failed);
 
 export function unlock() {
   if (!ctx) {
@@ -23,11 +26,12 @@ export function unlock() {
 }
 
 function grain(bus, kind, gain, rate, delay, pan) {
-  if (!ctx || !buffer) return;
-  const [at, len] = pick(map[kind]), src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
+  if (!ctx || !map) return;
+  const [at, len] = pick(map[kind]), late = at >= CUT, buffer = parts[+late]; if (!buffer) return;
+  const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
   src.buffer = buffer; src.playbackRate.value = rate; g.gain.value = gain; p.pan.value = clamp(pan);
   src.connect(g).connect(p).connect(bus);
-  src.start(ctx.currentTime + delay, at, len);
+  src.start(ctx.currentTime + delay, late ? at - CUT : at, len);
 }
 
 // 咬下薯片的「咔嚓」：一声脆断，紧跟一簇薄片碎开，最后掉几粒渣

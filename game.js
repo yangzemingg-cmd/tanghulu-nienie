@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { HDRLoader } from './vendor/HDRLoader.js';
-import { ready as unpacked, loaded } from './pack.js';
+import { loaded } from './pack.js';
 import * as sound from './sound.js';
 import * as haptic from './haptic.js';
 import { candy, candyUniforms } from './candy.js';
 import { build, LIFT, FLOOR } from './haws.js';
 import { bag, bake, inBag, overBag, keepIn, drape, filmAt, fleshAt } from './bag.js';
-import { table, arrange } from './table.js';
+import { table, arrange, hooks } from './table.js';
 import * as fruit from './fruit.js';
 import * as tea from './tea.js';
 import { inGroup, solid } from './ground.js';
@@ -28,15 +27,19 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#2a1a12');
 const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
 
-unpacked.then(() => new HDRLoader().load('assets/studio.hdr', tex => {      // 实拍影棚环境光，窗户会映在糖衣上
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = pmrem.fromEquirectangular(tex).texture;
+hooks.arrived = t => renderer.initTexture(t);
+const lit = new Promise(done => new THREE.TextureLoader().load('assets/studio.jpg', tex => {      // 实拍影棚环境光，窗户会映在糖衣上；亮度取对数存成小图（2^-9 到 2^6.5），在显卡里还原
+  tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+  const pmrem = new THREE.PMREMGenerator(renderer), hdr = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType, depthBuffer: false }), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { map: { value: tex } }, depthTest: false, toneMapped: false,
+    vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform sampler2D map; varying vec2 v; void main() { gl_FragColor = vec4(exp2(texture2D(map, v).rgb * 15.5 - 9.), 1.); }' }));
+  sheet.frustumCulled = false; renderer.setRenderTarget(hdr); renderer.render(sheet, camera); renderer.setRenderTarget(null);
+  hdr.texture.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pmrem.fromEquirectangular(hdr.texture).texture;
   // 把窗户转到左上方，正好映在果子顶上
   scene.environmentRotation.setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new V(.57, .27, .78).normalize(), new V(-.42, .86, -.3).normalize()));
   scene.environmentIntensity = .6;
-  tex.dispose(); pmrem.dispose();
-}));
+  tex.dispose(); pmrem.dispose(); hdr.dispose(); sheet.geometry.dispose(); sheet.material.dispose(); done();
+}, undefined, e => { console.error('环境光加载失败', e); done(); }));
 const sun = new THREE.DirectionalLight('#fff0dc', 2.5);
 sun.position.set(-4.5, 7, -3.5); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 7;
@@ -139,7 +142,7 @@ function touch(f) {
 const el = renderer.domElement;
 // 手机浏览器要先完整点过一下，才放行声音和震动
 let waiting = matchMedia('(pointer: coarse)').matches && !navigator.userActivation?.hasBeenActive;
-const greet = () => waiting ? '点一下开始' : '隔着袋子捏一捏';
+const greet = () => !ready ? '糖葫芦装袋中…' : waiting ? '点一下开始' : '隔着袋子捏一捏';
 addEventListener('pointerup', e => {
   sound.unlock(); if (!waiting) return; waiting = false; $('hint').textContent = greet();
   if (e.target === el) { down({ clientX: e.clientX, clientY: e.clientY, pointerId: 'first' }); setTimeout(lift, 160, { pointerId: 'first' }); }       // 第一下也算数，声音跟着一起响
@@ -255,7 +258,7 @@ function progress() {
   const crushed = Math.min(1, s / totalWeight / .975);
   crushedNow = crushed; kneaded = Math.min(1, k / totalWeight / .8);
   if (crushed === 1 && !merging) { merging = true; $('hint').textContent = '全碎啦，接着捏成泥'; $('hint').style.display = ''; }
-  $('pct').textContent = won ? '' : merging ? `捏成泥 ${Math.floor(kneaded * 100)}%` : `捏碎 ${Math.floor(crushed * 100)}%`;
+  if (ready) $('pct').textContent = won ? '' : merging ? `捏成泥 ${Math.floor(kneaded * 100)}%` : `捏碎 ${Math.floor(crushed * 100)}%`;
   if (merging && kneaded > .06) $('hint').style.display = 'none';
   if (kneaded === 1 && !won) { won = performance.now(); $('count').textContent = presses; $('win').className = 'on'; $('pct').textContent = ''; }
 }
@@ -286,13 +289,17 @@ const pace = { n: 0, sum: 0, cpu: 0, last: 0, done: false };
 function tune() {
   const each = pace.sum / pace.n, cpu = pace.cpu / pace.n; pace.n = pace.sum = pace.cpu = 0; if (pace.done || each < 1 / 46 || cpu > each * .6) return;
   if (pace.last && each > pace.last * .93) { sharp += .25; pace.done = true; } else { pace.last = each; sharp -= .25; if (sharp <= 1) { sharp = 1; pace.done = true; } }
-  renderer.setPixelRatio(sharp);
+  renderer.setPixelRatio(sharp); renderer.render(scene, camera);      // 改清晰度会清空画面，马上补画，不然闪一下黑
 }
 for (const e of ['resize', 'focus', 'pageshow']) addEventListener(e, () => { still = 0; }); document.addEventListener('visibilitychange', () => { still = 0; });
+el.addEventListener('webglcontextrestored', () => location.reload());      // 手机切出去太久会收走显存，回来重新装袋
 
-/* ---------- 开场：素材、着色器都备好，在盖子后面先画一遍，再一起亮出来 ---------- */
-loaded.then(() => renderer.compileAsync(scene, camera)).catch(e => console.error('着色器预热失败', e)).then(() => {
+/* ---------- 开场：素材、着色器都备好，在开场图后面先画一遍，再淡入成真的 ---------- */
+async function warm() {
+  await renderer.compileAsync(scene, camera).catch(e => console.error('着色器预热失败', e));
   const later = []; scene.traverse(o => { if (o.isInstancedMesh && !o.count) { o.count = 1; later.push(() => { o.count = 0; }); } else if (o.isMesh && !o.visible) { o.visible = true; later.push(() => { o.visible = false; }); } });      // 浆、水花、果泥也先画一次，免得第一下捏开时顿住
   bake(renderer, grain()); squeeze(1 / 60); fruit.update(1 / 60); toy.updateMatrixWorld(); renderer.render(scene, camera); later.forEach(f => f());
-  requestAnimationFrame(() => { ready = true; pop = 0; still = 0; renderer.setAnimationLoop(frame); $('load').className = 'off'; });
-});
+}
+await lit; await warm();         // 着色器最费时，趁贴图还在下载先备好
+await loaded; await warm();
+requestAnimationFrame(() => { ready = true; still = 0; renderer.setAnimationLoop(frame); $('hint').textContent = greet(); progress(); $('load').className = 'off'; });
