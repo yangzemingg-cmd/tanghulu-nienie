@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>糖葫芦捏捏乐</title>
+<meta name="claude:search" content="解压小游戏：隔着透明包装袋捏五颗流心糖葫芦，糖壳咔嚓碎开，再揉成一整团果泥，全部捏完点一下换一袋。旁边碗里的糖葫芦也能捏爆，茶杯一碰会溅水。写实 3D 木桌画面，带薯片脆声、揉捏声和震动。也叫捏捏乐、糖葫芦捏捏、ASMR 解压游戏。">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#71838c;font-family:"PingFang SC","Hiragino Sans GB",sans-serif;-webkit-user-select:none;user-select:none}
+  canvas{display:block;touch-action:none;cursor:pointer}
+  .t{position:fixed;left:0;right:0;text-align:center;pointer-events:none;color:#fff;font-weight:900;
+     -webkit-text-stroke:7px #7d1010;paint-order:stroke fill}
+  #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 45% 42%,#0000 52%,#0a0c1466 125%)}
+  #hint{top:3.5%;font-size:min(6.6vw,30px);animation:bob 1s infinite alternate}
+  @keyframes bob{to{transform:translateY(6px) scale(1.06)}}
+  #pct{position:fixed;left:0;right:0;bottom:4%;color:#fff;font-weight:800;text-shadow:0 1px 4px #0009;text-align:center;pointer-events:none}
+  #win{position:fixed;left:0;right:0;top:19%;display:none;flex-direction:column;align-items:center;gap:8px;pointer-events:none;color:#fffaf0;font-weight:900;text-align:center}
+  #win.on{display:flex;animation:pop .45s cubic-bezier(.2,1.7,.4,1)}
+  #win div{-webkit-text-stroke:8px #5d1310;paint-order:stroke fill;font-size:min(8.6vw,42px);line-height:1.1}
+  #win b{font-size:1.5em}
+  #win .s{font-size:min(6vw,27px);color:#ffd98a}
+  #win .g{font-size:min(4.6vw,21px);animation:bob 1s infinite alternate}
+  @keyframes pop{from{transform:scale(.5);opacity:0}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="vig"></div>
+<div id="hint" class="t">隔着袋子捏一捏</div>
+<div id="win"><div>捏了 <b id="count">0</b> 下，全成泥啦</div><div class="s">又脆又黏，酸甜流心</div><div class="g">点一下，换一袋</div></div>
+<div id="pct">捏碎 0%</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
