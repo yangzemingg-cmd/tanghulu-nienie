@@ -67,8 +67,8 @@ export function stir(p, pan, dist) {            // 手指在水里划
   if (dist > .12 && Math.random() < .35) { drops.spray(p, 2, 1.2, 3, .04); sound.splash(.45, pan); }
 }
 export function clear() { drops.clear(); h.fill(0); old.fill(0); calm = .1; }
-export function update(dt) {
-  drops.update(dt); if (calm <= 0) return; calm -= dt;
+export function update(dt) {                    // 返回水面或水滴还在不在动
+  const flying = drops.update(dt); if (calm <= 0) return flying; calm -= dt;
   for (let s = 0; s < 2; s++) {
     const keep = Math.exp(-dt * 1.7);
     for (let b = 1; b < G; b++) for (let a = 1, i = b * ROW + 1; a < G; a++, i++) {
@@ -82,5 +82,5 @@ export function update(dt) {
     if (!inside[i]) continue; const c = h[i], x = ((inside[i + 1] ? h[i + 1] : c) - (inside[i - 1] ? h[i - 1] : c)) / (2 * D), z = ((inside[i + ROW] ? h[i + ROW] : c) - (inside[i - ROW] ? h[i - ROW] : c)) / (2 * D), q = 1 / Math.hypot(x, 1, z);
     slope[i * 2] = x; slope[i * 2 + 1] = z; pos.setY(i, c * free[i]); nor.setXYZ(i, -x * q, q, -z * q);
   }
-  pos.needsUpdate = nor.needsUpdate = geo.attributes.slope.needsUpdate = true;
+  pos.needsUpdate = nor.needsUpdate = geo.attributes.slope.needsUpdate = true; return true;
 }

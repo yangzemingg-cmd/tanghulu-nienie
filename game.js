@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { HDRLoader } from './vendor/HDRLoader.js';
-import { ready } from './pack.js';
+import { ready as unpacked, loaded } from './pack.js';
 import * as sound from './sound.js';
 import * as haptic from './haptic.js';
 import { candy, candyUniforms } from './candy.js';
 import { build, LIFT, FLOOR } from './haws.js';
-import { bag, inBag, overBag, keepIn, drape, filmAt, fleshAt } from './bag.js';
+import { bag, bake, inBag, overBag, keepIn, drape, filmAt, fleshAt } from './bag.js';
 import { table, arrange } from './table.js';
 import * as fruit from './fruit.js';
 import * as tea from './tea.js';
 import { inGroup, solid } from './ground.js';
+import { vertexNormals } from './normals.js';
 
 const V = THREE.Vector3;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -18,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* ---------- 场景与灯光 ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+let sharp = Math.min(devicePixelRatio, 2), ready = false; renderer.setPixelRatio(sharp);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -27,7 +28,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#2a1a12');
 const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
 
-ready.then(() => new HDRLoader().load('assets/studio.hdr', tex => {      // 实拍影棚环境光，窗户会映在糖衣上
+unpacked.then(() => new HDRLoader().load('assets/studio.hdr', tex => {      // 实拍影棚环境光，窗户会映在糖衣上
   const pmrem = new THREE.PMREMGenerator(renderer);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = pmrem.fromEquirectangular(tex).texture;
@@ -68,14 +69,15 @@ const contact = (() => {
   m.rotation.set(-Math.PI / 2, 0, Math.PI / 2); m.position.set(.06, .035, .05); toy.add(m); return m;
 })();
 
-const home = .28;
+const home = .28; let span = 1;
+const grain = () => span / (innerHeight * sharp) + .0004;           // 一个像素盖住桌面上多长
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h); camera.aspect = w / h;
   const half = Math.tan(THREE.MathUtils.degToRad(14)), wide = lerp(2.83, 4.75, clamp((camera.aspect - .7) / .63, 0, 1)), dist = Math.max(wide / camera.aspect, 3.2) / half;      // 屏幕越宽，袋子四周留得越多
   toy.rotation.y = -.05; toy.position.z = home;
   camera.position.set(0, dist * .98, dist * .2); camera.lookAt(0, .2, 0); camera.updateProjectionMatrix();
-  arrange(dist * half * camera.aspect, dist * half);
+  arrange(dist * half * camera.aspect, dist * half); span = 2 * dist * half; if (ready) bake(renderer, grain());
 }
 addEventListener('resize', resize); resize();
 
@@ -111,7 +113,7 @@ function moveCrumbs(dt) {
     if (c.p.y <= low) { c.p.y = low; c.r.set(rand(-.15, .15), c.r.y, rand(-.15, .15)); c.rest = true; }
     dummy.position.copy(c.p); dummy.rotation.set(c.r.x, c.r.y, c.r.z); dummy.scale.setScalar(c.s); dummy.updateMatrix(); crumbMesh.setMatrixAt(i, dummy.matrix);
   });
-  if (moved) crumbMesh.instanceMatrix.needsUpdate = true;
+  if (moved) crumbMesh.instanceMatrix.needsUpdate = true; return moved;
 }
 
 /* ---------- 捏与揉 ---------- */
@@ -138,10 +140,12 @@ const el = renderer.domElement;
 // 手机浏览器要先完整点过一下，才放行声音和震动
 let waiting = matchMedia('(pointer: coarse)').matches && !navigator.userActivation?.hasBeenActive;
 const greet = () => waiting ? '点一下开始' : '隔着袋子捏一捏';
-addEventListener('pointerup', () => { sound.unlock(); if (waiting) { waiting = false; $('hint').textContent = greet(); } });
-el.addEventListener('pointerdown', e => {
-  sound.unlock();
-  if (waiting && e.pointerType === 'touch') return;
+addEventListener('pointerup', e => {
+  sound.unlock(); if (!waiting) return; waiting = false; $('hint').textContent = greet();
+  if (e.target === el) { down({ clientX: e.clientX, clientY: e.clientY, pointerId: 'first' }); setTimeout(lift, 160, { pointerId: 'first' }); }       // 第一下也算数，声音跟着一起响
+});
+el.addEventListener('pointerdown', e => { sound.unlock(); if (!waiting || e.pointerType !== 'touch') down(e); });
+function down(e) {
   aim(e.clientX, e.clientY); const side = fruit.pick(ray), hit = ray.intersectObject(body, false)[0];
   if (side && (!hit || side.distance < hit.distance)) { fruit.press(e.pointerId, side, clamp(side.point.x / 2.5, -.6, .6)); return; }
   const wet = !hit && tea.hit(ray);
@@ -151,19 +155,20 @@ el.addEventListener('pointerdown', e => {
   if (!touch(f)) return;
   if (e.isTrusted) el.setPointerCapture(e.pointerId);
   presses++; fingers.set(e.pointerId, f); if (!merging) $('hint').style.display = 'none';
-});
+}
 el.addEventListener('pointermove', e => {
   if (fruit.holding(e.pointerId)) { aim(e.clientX, e.clientY); fruit.move(e.pointerId, ray); return; }
   const last = dipping.get(e.pointerId);
   if (last) { aim(e.clientX, e.clientY); const p = tea.hit(ray), d = p?.distanceTo(last); if (d > .04) { tea.stir(p, clamp(p.x / 2.5, -.6, .6), d); last.copy(p); } return; }
-  const f = fingers.get(e.pointerId); if (f?.held) { f.x = e.clientX; f.y = e.clientY; f.moved = true; } });
-const lift = e => { fruit.release(e.pointerId); dipping.delete(e.pointerId); const f = fingers.get(e.pointerId); if (f?.held) { f.held = false; sound.press(f.wet * .7, f.pan); } };
+  const f = fingers.get(e.pointerId); if (f?.held && !f.up) { f.x = e.clientX; f.y = e.clientY; f.moved = true; } });
+const lift = e => { fruit.release(e.pointerId); dipping.delete(e.pointerId); const f = fingers.get(e.pointerId); if (f) f.up = true; };
 el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift);
 
 let awake = 1, debt = 0, jolt = 0, merging = false, won = 0, presses = 0, wetness = [0, 0], pop = 1, gather = 0, kneaded = 0, crushedNow = 0, fresh = true;
 function squeeze(dt) {
   for (const [id, f] of fingers) {
     if (f.moved && f.held) { f.moved = false; touch(f); }
+    if (f.up && f.held && f.time > .07) { f.held = false; sound.press(f.wet * .7, f.pan); }       // 点得再快也捏得到
     const old = f.depth, drag = f.move.length();
     f.time += dt; f.reach = .92 + .75 * smooth(f.time, .15, 1.1);                  // 长按：裂纹一圈圈往外扩
     f.depth += ((f.held ? DEPTH : 0) - f.depth) * (1 - Math.exp(-dt * (f.held ? 16 : 30)));
@@ -179,7 +184,7 @@ function squeeze(dt) {
   wetness = [0, 0];
   if (awake <= 0) return;
   awake -= dt;
-  if (merging && fingers.size) { relax(push, .3); relax(flow, .25); }                             // 揉的时候表面要顺，不能撕出裂口
+  if (merging && fingers.size) { relax(push, .14); relax(flow, .12); }                             // 揉的时候表面要顺，不能撕出裂口
   const P = pos.array, list = [...fingers.values()].filter(f => f.depth > .001);
   const fast = 1 - Math.exp(-dt * 28), g3 = gather * gather * (3 - 2 * gather);
   let energy = 0, total = 0, soft = 0, near = 0;
@@ -215,12 +220,12 @@ function squeeze(dt) {
     }
     const px = push[j], py = push[j + 1], pz = push[j + 2];
     const k = tx * tx + ty * ty + tz * tz > px * px + py * py + pz * pz ? fast : 1 - Math.exp(-dt * lerp(2.8, .04, K));      // 越捏越像泥，指印留得住
-    const cap = Math.min(1, .3 / (Math.hypot(tx, tz) || 1)); tx *= cap; tz *= cap;      // 往旁边挤不出尖角
+    const cap = Math.min(1, .3 / (Math.sqrt(tx * tx + tz * tz) || 1)); tx *= cap; tz *= cap;      // 往旁边挤不出尖角
     push[j] = px + (tx - px) * k; push[j + 1] = py + (ty - py) * k; push[j + 2] = pz + (tz - pz) * k;
     state[q + 3] = 1 - .62 * clamp(-push[j + 1] / DEPTH, 0, 1);
     P[j] = bx + push[j]; P[j + 1] = Math.max(FLOOR, by + push[j + 1]); P[j + 2] = bz + push[j + 2];
   }
-  keepIn(P); normals(P, nor.array);
+  keepIn(P); vertexNormals(P, nor.array, index);
   drape(P, list, Math.min(1, crushedNow * .5 + kneaded * .5), fresh ? 700 : 8); fresh = false;
   pos.needsUpdate = nor.needsUpdate = stateAttr.needsUpdate = flowAttr.needsUpdate = true;
   if (near) {
@@ -244,16 +249,6 @@ function relax(A, amount) {
     const j = i * 3; A[j] += (x / n - A[j]) * w; A[j + 1] += (y / n - A[j + 1]) * w; A[j + 2] += (z / n - A[j + 2]) * w;
   }
 }
-function normals(P, N) {
-  N.fill(0);
-  for (let t = 0; t < index.length; t += 3) {
-    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
-    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
-  }
-  for (let i = 0; i < N.length; i += 3) { const q = 1 / (Math.hypot(N[i], N[i + 1], N[i + 2]) || 1); N[i] *= q; N[i + 1] *= q; N[i + 2] *= q; }
-}
 function progress() {
   let s = 0, k = 0;
   for (let i = 0; i < COUNT; i++) if (weight[i]) { s += weight[i] * Math.min(1, harm[i] / .7); k += weight[i] * state[i * 4 + 1]; }
@@ -272,16 +267,32 @@ function reset() {
 }
 reset();
 
-const timer = new THREE.Timer(); let sharp = Math.min(devicePixelRatio, 2), lag = 0;
-renderer.setAnimationLoop(now => {
+/* ---------- 每帧 ---------- */
+const timer = new THREE.Timer(); let still = 0;
+function frame(now) {
   timer.update(now);
-  const dt = clamp(timer.getDelta(), 0, .05);       // 首帧时间戳可能早于计时起点，负值会把袋子放大到出画
-  lag = clamp(lag + (dt > .0215 && dt < .05 ? dt : -dt), 0, 2); if (lag > 1.2 && sharp > 1.25) { sharp -= .25; lag = 0; renderer.setPixelRatio(sharp); }       // 设备吃力就降一点清晰度，保住手感
-  squeeze(dt); moveCrumbs(dt);
-  tea.update(dt); const juice = fruit.update(dt); sound.knead(...(juice[0] > wetness[0] ? juice : wetness));
+  const raw = timer.getDelta(), dt = clamp(raw, 0, .05), from = performance.now();       // 首帧时间戳可能早于计时起点，负值会把袋子放大到出画
+  const moving = awake > 0 || pop < 1 || jolt > .01; squeeze(dt); const flying = moveCrumbs(dt), ripple = tea.update(dt), juice = fruit.update(dt); sound.knead(...(juice[0] > wetness[0] ? juice : wetness));
+  still = moving || flying || ripple || juice[2] ? 0 : still + dt; if (still > .4) { pace.n = pace.sum = pace.cpu = 0; return; }       // 没人捏、也没东西在动就不重画，手机不白白发烫
   contact.scale.set(lerp(4.4, 4.2, gather), lerp(5.4, 4.6, gather), 1);
   if (pop < 1) { pop = Math.min(1, pop + dt * 2.2); toy.scale.setScalar(1 - Math.exp(-6 * pop) * Math.cos(pop * 11) * .35 * (1 - pop)); }
   if (jolt > .01) { jolt *= Math.exp(-dt * 16); toy.position.x = rand(-.022, .022) * jolt; toy.position.z = home + rand(-.022, .022) * jolt; }            // 碎裂时袋子跟着一颤
   toy.updateMatrixWorld(); candyUniforms.uCam.value.copy(camera.position); body.worldToLocal(candyUniforms.uCam.value);
   renderer.render(scene, camera);
+  if (raw > 0 && raw < .3) { pace.n++; pace.sum += raw; pace.cpu += (performance.now() - from) / 1000; if (pace.n === 24) tune(); }
+}
+// 画得慢就降一点清晰度保住手感；降了也没变快（省电模式锁帧、或者慢在计算上）就退回去，不白白变糊
+const pace = { n: 0, sum: 0, cpu: 0, last: 0, done: false };
+function tune() {
+  const each = pace.sum / pace.n, cpu = pace.cpu / pace.n; pace.n = pace.sum = pace.cpu = 0; if (pace.done || each < 1 / 46 || cpu > each * .6) return;
+  if (pace.last && each > pace.last * .93) { sharp += .25; pace.done = true; } else { pace.last = each; sharp -= .25; if (sharp <= 1) { sharp = 1; pace.done = true; } }
+  renderer.setPixelRatio(sharp);
+}
+for (const e of ['resize', 'focus', 'pageshow']) addEventListener(e, () => { still = 0; }); document.addEventListener('visibilitychange', () => { still = 0; });
+
+/* ---------- 开场：素材、着色器都备好，在盖子后面先画一遍，再一起亮出来 ---------- */
+loaded.then(() => renderer.compileAsync(scene, camera)).catch(e => console.error('着色器预热失败', e)).then(() => {
+  const later = []; scene.traverse(o => { if (o.isInstancedMesh && !o.count) { o.count = 1; later.push(() => { o.count = 0; }); } else if (o.isMesh && !o.visible) { o.visible = true; later.push(() => { o.visible = false; }); } });      // 浆、水花、果泥也先画一次，免得第一下捏开时顿住
+  bake(renderer, grain()); squeeze(1 / 60); fruit.update(1 / 60); toy.updateMatrixWorld(); renderer.render(scene, camera); later.forEach(f => f());
+  requestAnimationFrame(() => { ready = true; pop = 0; still = 0; renderer.setAnimationLoop(frame); $('load').className = 'off'; });
 });

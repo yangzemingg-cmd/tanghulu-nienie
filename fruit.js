@@ -5,12 +5,13 @@ import * as sound from './sound.js';
 import * as haptic from './haptic.js';
 import { makeDrops } from './drops.js';
 import { drink } from './tea.js';
+import { vertexNormals } from './normals.js';
 import { bag, overBag } from './bag.js';
 
 const V = THREE.Vector3, { clamp, lerp, smoothstep: smooth } = THREE.MathUtils;
 let seed = 7; export const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * seed / 2147483647; };       // 固定随机，每次打开摆得一样
 const rand = (a, b) => a + Math.random() * (b - a);
-const COLS = 73, ROWS = 55, N = COLS * ROWS;
+const COLS = 55, ROWS = 41, N = COLS * ROWS, FINE = (COLS - 1) / 72, SHARE = 4015 / N;       // FINE、SHARE：浆流、渗浆按格子大小换算，换网格不改快慢
 export const fruits = [];
 
 const husk = new THREE.MeshStandardMaterial({ color: '#4a2518', roughness: .95, side: THREE.DoubleSide }), pit = new THREE.MeshStandardMaterial({ color: '#1c0b07', roughness: 1 });
@@ -21,12 +22,12 @@ function crown(r, flat) {                       // 果蒂：五片干枯的萼�
     const at = (t, w) => { const d = .13 + L * t / r; return [Math.cos(a) * d * r - Math.sin(a) * w, r * flat * (Math.sqrt(1 - d * d) * (1 - .17 * Math.exp(-15 * d * d)) - .83) + r * .035 + L * lift * t * t * .7, Math.sin(a) * d * r + Math.cos(a) * w]; };
     for (let k = 0; k < 5; k++) { const t0 = k / 5, t1 = (k + 1) / 5, w0 = W * Math.pow(1 - t0, .7), w1 = W * Math.pow(1 - t1, .7), A = at(t0, -w0), B = at(t0, w0), C = at(t1, -w1), D = at(t1, w1); p.push(...A, ...B, ...C, ...B, ...D, ...C); }
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.computeVertexNormals();
-    const m = new THREE.Mesh(q, husk); m.castShadow = true; m.userData.tip = new V(...at(1, 0)); g.add(m);
+    const m = new THREE.Mesh(q, husk); m.userData.tip = new V(...at(1, 0)); g.add(m);
   }
   return g;
 }
 function normals(g) {                           // 球面网格的接缝和两极要合并，不然会看到一道线
-  g.computeVertexNormals(); const n = g.attributes.normal, a = n.array;
+  const n = g.attributes.normal, a = n.array; vertexNormals(g.attributes.position.array, a, g.index.array);
   for (let r = 0; r < ROWS; r++) { const i = r * COLS * 3, j = i + (COLS - 1) * 3; for (let k = 0; k < 3; k++) a[i + k] = a[j + k] = (a[i + k] + a[j + k]) / 2; }
   for (const r of [0, ROWS - 1]) for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < COLS; c++) s += a[(r * COLS + c) * 3 + k]; for (let c = 0; c < COLS; c++) a[(r * COLS + c) * 3 + k] = s / COLS; }
   n.needsUpdate = true;
@@ -193,9 +194,9 @@ function rub(f, dt, drag) {                     // 碎壳、果肉和浆一起�
 export const holding = id => !!presses.get(id)?.held;
 export function release(id) { const f = presses.get(id); if (f) f.held = false; }
 
-// 返回这一帧浆和泥搅动的强弱，交给揉捏声
+// 返回这一帧浆和泥搅动的强弱（交给揉捏声），以及画面还在不在动
 export function update(dt) {
-  let wet = 0, pan = 0;
+  let wet = 0, pan = 0, live = presses.size > 0;
   for (const [id, f] of presses) {
     f.time += dt; const drag = f.drag; f.drag = 0;
     if (f.mash) {
@@ -221,13 +222,13 @@ export function update(dt) {
     }
     if (!f.held && f.depth < .004) presses.delete(id);
   }
-  for (const m of fruits) if (m.visible && m.userData.awake > 0) { m.userData.awake -= dt * (m.userData.moving < .02 && m.userData.gush < .01 && !m.userData.blast ? 4 : 1); melt(m, dt); if (m.visible) { shatter(m, dt); ooze(m, dt); m.userData.stale = true; } wet = Math.max(wet, m.userData.moving * .3); }
+  for (const m of fruits) if (m.visible && m.userData.awake > 0) { live = true; m.userData.awake -= dt * (m.userData.moving < .02 && m.userData.gush < .01 && !m.userData.blast ? 4 : 1); melt(m, dt); if (m.visible) { shatter(m, dt); ooze(m, dt); m.userData.stale = true; } wet = Math.max(wet, m.userData.moving * .3); }
   for (const p of piles) {
     if (p.dark) p.dark.opacity = Math.max(0, 1 - p.mash.volume * 1.2); if (p.awake > 0) { p.awake -= dt; settle(p, 2); }
-    if (p.awake > 0 || p.list.some(m => m.userData.stale)) { contacts(p); for (const m of p.list) if (m.visible && m.userData.stale) deform(m, dt); } p.mash.update(dt);
+    if (p.awake > 0 || p.list.some(m => m.userData.stale)) { contacts(p); for (const m of p.list) if (m.visible && m.userData.stale) deform(m, dt); } if (p.awake > 0 || p.mash.awake > 0) live = true; p.mash.update(dt);
   }
-  drops.update(dt);
-  return [Math.min(1, wet), pan];
+  live = drops.update(dt) || live;
+  return [Math.min(1, wet), pan, live];
 }
 const wake = mash => { for (const p of piles) if (p.mash === mash) p.awake = 2.5; };
 function ooze(m, dt) {                          // 浆从裂口慢慢往外冒，越到后面越缓
@@ -269,7 +270,7 @@ function deform(m, dt) {
     P[j] = x; P[j + 1] = y; P[j + 2] = z;
   }
   if (soft > .4) for (let i = 0; i < N; i++) {  // 揉软了的地方慢慢匀开，不留尖棱和破口
-    const k = soft * .3, a = to[i * 4] * 3, b = to[i * 4 + 1] * 3, c = to[i * 4 + 2] * 3, d = to[i * 4 + 3] * 3; for (let q = 0; q < 3; q++) push[i * 3 + q] += ((push[a + q] + push[b + q] + push[c + q] + push[d + q]) / 4 - push[i * 3 + q]) * k;
+    const k = soft * .3 * FINE * FINE, a = to[i * 4] * 3, b = to[i * 4 + 1] * 3, c = to[i * 4 + 2] * 3, d = to[i * 4 + 3] * 3; for (let q = 0; q < 3; q++) push[i * 3 + q] += ((push[a + q] + push[b + q] + push[c + q] + push[d + q]) / 4 - push[i * 3 + q]) * k;
   }
   u.stale = false; confine(m, P, .008);
   g.attributes.position.needsUpdate = g.attributes.state.needsUpdate = g.attributes.flow.needsUpdate = true; normals(g);
@@ -277,11 +278,11 @@ function deform(m, dt) {
 
   let sum = 0, moved = 0; next.set(T);
   for (let i = 0; i < N; i++) {                 // 稠浆顺坡往下爬：越厚流得越快，薄的挂在糖衣上
-    if (soft > .1) { const d = T[i] * Math.min(.5, dt * (.12 + 1.4 * smooth(soft, .4, .8))); T[i] -= d; next[i] -= d; u.drained += d * .5; }      // 碎开以后，浆渗进果肉和裂缝里
-    const h = T[i]; if (h < .0015 || i % COLS === COLS - 1) continue; sum += h;
-    const speed = Math.min(.22, 30 * Math.pow(Math.max(0, h - .009), .7) * runny[i] * dt);
-    for (let q = 0; q < 4; q++) { const j = to[i * 4 + q]; if (j === i) continue; const s = slope[i * 4 + q], out = h * Math.min(.24, speed * Math.max(0, s) + Math.max(0, h - T[j]) * dt * (h > .010 ? 7 : 0)); next[i] -= out; next[j] += out; if (s > 0) moved += out; }
-    if (u.Y[i] < -.72 * r) { const d = next[i] * Math.min(1, dt * 2.5); next[i] -= d; u.drained += d; }
+    if (soft > .1) { const d = T[i] * Math.min(.5, dt * (.12 + 1.4 * smooth(soft, .4, .8))); T[i] -= d; next[i] -= d; u.drained += d * .5 * SHARE; }      // 碎开以后，浆渗进果肉和裂缝里
+    const h = T[i]; if (h < .0015 || i % COLS === COLS - 1) continue; sum += h * SHARE;
+    const speed = Math.min(.22, 30 * FINE * Math.pow(Math.max(0, h - .009), .7) * runny[i] * dt);
+    for (let q = 0; q < 4; q++) { const j = to[i * 4 + q]; if (j === i) continue; const s = slope[i * 4 + q], out = h * Math.min(.24, speed * Math.max(0, s) + Math.max(0, h - T[j]) * dt * (h > .010 ? 7 * FINE * FINE : 0)); next[i] -= out; next[j] += out; if (s > 0) moved += out * SHARE / FINE; }
+    if (u.Y[i] < -.72 * r) { const d = next[i] * Math.min(1, dt * 2.5); next[i] -= d; u.drained += d * SHARE; }
   }
   for (const R of [0, ROWS - 1]) { let s = 0; for (let c = 0; c < COLS - 1; c++) s += next[R * COLS + c]; next.fill(s / (COLS - 1), R * COLS, R * COLS + COLS); }
   for (let R = 0; R < ROWS; R++) next[R * COLS + COLS - 1] = next[R * COLS];

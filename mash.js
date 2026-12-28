@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { jam } from './candy.js';
 
-const { clamp, smoothstep: smooth } = THREE.MathUtils, G = 72, ROW = G + 1, N = ROW * ROW;
+const { clamp, smoothstep: smooth } = THREE.MathUtils, G = 72, ROW = G + 1, N = ROW * ROW, SIDE = [-1, 1, -ROW, ROW], SLANT = [-ROW - 1, -ROW + 1, ROW - 1, ROW + 1], AROUND = [...SIDE, ...SLANT];
 export class Mash {
   // half：半边长；stiff：能堆多陡
   constructor(half, seed, stiff) {
@@ -23,6 +23,7 @@ export class Mash {
   lay(floor, rim) {
     const g = this.mesh.geometry, p = g.attributes.position, { base, sink, D } = this; this.full ??= g.index.array.slice();
     for (let i = 0; i < N; i++) { const x = p.getX(i), z = p.getZ(i); base[i] = floor(x, z); sink[i] = .12 + .05 * Math.hypot(floor(x + D, z) - floor(x - D, z), floor(x, z + D) - floor(x, z - D)) / (2 * D); }
+    if (this.mesh.visible) this.awake = Math.max(this.awake, .1);      // 转屏换了位置，泥面跟着重算
     if (!rim) return; const out = this.out = new Uint8Array(N).fill(1), todo = [G / 2 * ROW + G / 2], keep = []; out[todo[0]] = 0;
     while (todo.length) { const i = todo.pop(); for (const j of [i - 1, i + 1, i - ROW, i + ROW]) if (out[j] && base[j] < rim && j % ROW && j % ROW < G && j > ROW && j < N - ROW) { out[j] = 0; todo.push(j); } }
     for (let k = 0; k < this.full.length; k += 3) { const [a, b, c] = this.full.subarray(k, k + 3); if (!(out[a] && out[b] && out[c])) keep.push(a, b, c); }
@@ -59,8 +60,8 @@ export class Mash {
       t2.set(t);
       for (let b = 1; b < G; b++) for (let a = 1, i = b * ROW + 1; a < G; a++, i++) {
         if (t[i] < .002) continue; const h = base[i] + t[i];
-        for (const j of [i - 1, i + 1, i - ROW, i + ROW]) { const d = h - base[j] - t[j] - stiff; if (d > 0 && !this.out?.[j]) { const m = Math.min(t[i] * .11, d * .10); t2[i] -= m; t2[j] += m; } }
-        for (const j of [i - ROW - 1, i - ROW + 1, i + ROW - 1, i + ROW + 1]) { const d = h - base[j] - t[j] - stiff * 1.414; if (d > 0 && !this.out?.[j]) { const m = Math.min(t[i] * .08, d * .07); t2[i] -= m; t2[j] += m; } }
+        for (let q = 0; q < 4; q++) { const j = i + SIDE[q], d = h - base[j] - t[j] - stiff; if (d > 0 && !this.out?.[j]) { const m = Math.min(t[i] * .11, d * .10); t2[i] -= m; t2[j] += m; } }
+        for (let q = 0; q < 4; q++) { const j = i + SLANT[q], d = h - base[j] - t[j] - stiff * 1.414; if (d > 0 && !this.out?.[j]) { const m = Math.min(t[i] * .08, d * .07); t2[i] -= m; t2[j] += m; } }
       }
       t.set(t2);
     }
@@ -69,7 +70,7 @@ export class Mash {
       const from = k ? this.lvl : null; const to = this.lvl2;
       for (let b = 1; b < G; b++) for (let a = 1, i = b * ROW + 1; a < G; a++, i++) {
         if (!k) { to[i] = t[i] > .05 ? base[i] + t[i] : -9; continue; }
-        let m = from[i]; if (m < -8) for (const j of [i - 1, i + 1, i - ROW, i + ROW, i - ROW - 1, i - ROW + 1, i + ROW - 1, i + ROW + 1]) if (from[j] > m) m = from[j];
+        let m = from[i]; if (m < -8) for (let q = 0; q < 8; q++) if (from[i + AROUND[q]] > m) m = from[i + AROUND[q]];
         to[i] = m;
       }
       [this.lvl, this.lvl2] = [this.lvl2, this.lvl];

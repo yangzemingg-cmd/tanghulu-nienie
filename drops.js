@@ -35,7 +35,7 @@ export function makeDrops(material, max, swallow, slip) {
         else { const k = 1 + Math.min(1.1, v.length() * .2); dummy.quaternion.setFromUnitVectors(UP, dir.copy(v).normalize()); dummy.scale.set(d.s / Math.sqrt(k), d.s * k, d.s / Math.sqrt(k)); }
         dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       });
-      if (moving) mesh.instanceMatrix.needsUpdate = true;
+      if (moving) mesh.instanceMatrix.needsUpdate = true; return moving;
     },
     clear() { list.length = next = mesh.count = 0; },
   };

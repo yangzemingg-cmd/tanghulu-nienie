@@ -20,8 +20,9 @@ vec4 noiseD(vec3 p){                                   // 值噪声，yzw 为解
 // 三维 Voronoi：e = 到裂缝的距离，m = 裂缝朝向，id/id2 = 相邻两块
 void shard(vec3 x, out float e, out vec3 m, out vec3 id, out vec3 id2){
   vec3 n = floor(x), f = x - n, r1 = vec3(0.), r2 = vec3(1.); float d1 = 9., d2 = 9.; id = id2 = n;
-  for (int k = 0; k < 27; k++) {
-    vec3 g = vec3(k%3, (k/3)%3, k/9) - 1., r = g + hash3(n + g) - f; float d = dot(r, r);
+  for (int q = 0; q < 27; q++) {                        // 从自己这格查起，够不着的邻格直接跳过
+    int k = (q + 13) % 27; vec3 g = vec3(k%3, (k/3)%3, k/9) - 1., far = max(vec3(0.), max(g - f, f - g - 1.)); if (dot(far, far) > d2) continue;
+    vec3 r = g + hash3(n + g) - f; float d = dot(r, r);
     if (d < d1) { d2 = d1; r2 = r1; id2 = id; d1 = d; r1 = r; id = n + g; }
     else if (d < d2) { d2 = d; r2 = r; id2 = n + g; }
   }
@@ -35,8 +36,8 @@ float speck(vec3 q, float keep, float r0, float r1, out float rim){      // 每�
   float D = vS.x, K = vS.y, px = clamp(length(fwidth(vPat)) * .6, .0006, .02);
   vec3 N = normalize(vON), W = normalize(uCam - vOP); float nv = max(dot(N, W), .12);
   vec3 p = vPat + .018 * sin(vPat.yzx * 17.) + .007 * sin(vPat.zxy * 43.);
-  float e1, e2; vec3 m1, m2, a1, b1, a2, b2;
-  shard(p * 4.3, e1, m1, a1, b1); shard(p * 9.4 + 9., e2, m2, a2, b2); e1 /= 4.3; e2 /= 9.4;
+  float e1 = 9., e2 = 9.; vec3 m1 = vec3(0., 1., 0.), m2 = m1, a1 = vec3(0.), b1 = a1, a2 = a1, b2 = a1;
+  if (D > .02) shard(p * 4.3, e1, m1, a1, b1); if (D > .95) shard(p * 9.4 + 9., e2, m2, a2, b2); e1 /= 4.3; e2 /= 9.4;
   float t1 = .02 + .30 * hash3(a1 + b1 + 80.).x, t2 = .95 + 1.2 * hash3(a2 + b2 + 80.).y;       // 每条缝有自己的断裂点
   vec3 h1 = hash3(a1 + 80.), h2 = hash3(a2 + 80.);
   float o1 = smoothstep(t1, t1 + .12, D), o2 = smoothstep(t2, t2 + .14, D);
@@ -73,7 +74,7 @@ float speck(vec3 q, float keep, float r0, float r1, out float rim){      // 每�
   flesh = mix(flesh, mix(vec3(.88, .74, .50), vec3(.80, .24, .15), marble * marble * (1. - K * .6)), smoothstep(0., .6, K) * .85);
   float pit = clamp((1. - vS.w) / .62, 0., 1.), syrup = K * smoothstep(.12, .8, pit + (n2.x - .5) * .7);
   flesh = mix(flesh, vec3(.66, .15, .045), syrup * .62);                                          // 指印里积着化开的红糖浆
-  vec4 n4 = noiseD(vPat * vec3(44., 44., 30.)); float grain = smoothstep(.2, .9, K) * (1. - syrup * .7);
+  vec4 n4 = K > .2 ? noiseD(vPat * vec3(44., 44., 30.)) : vec4(0.); float grain = smoothstep(.2, .9, K) * (1. - syrup * .7);
   float wetIn = smoothstep(.1, .8, K);                    // 揉开以后，红糖浆一缕缕化进泥里
 #ifdef JAM                                              // 旁边的糖葫芦：一裂开，缝里就灌满糖浆
   wetIn = 1.;

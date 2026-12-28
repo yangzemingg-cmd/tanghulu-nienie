@@ -10,7 +10,8 @@ const wave = (x, y, z) => Math.sin(x * 4.1 + z * 2.3) * Math.sin(y * 3.7 - z * 3
 function sdf(x, y, z, k) {
   let m = 9;
   for (const [cx, cy, cz, rx, ry, rz, p] of HAWS) {
-    const u = (x - cx) / rx, v = (y - cy) / ry, w = (z - cz) / rz, len = Math.hypot(u, v, w);
+    const u = (x - cx) / rx, v = (y - cy) / ry, w = (z - cz) / rz, len = Math.sqrt(u * u + v * v + w * w);
+    if ((len / 1.016 - 1) * .65 - m > k) continue;             // 离得远的那几颗不影响这里
     const lobe = 1 + .016 * Math.cos(5 * Math.atan2(w, u) + p) * Math.min(1, u * u + w * w);
     const d = (len / lobe - 1) * .65, h = Math.max(k - Math.abs(m - d), 0) / k;
     m = Math.min(m, d) - h * h * k / 4;
@@ -29,7 +30,7 @@ function project(p, k, steps) {
 }
 
 export function build() {
-  const H = .031, lo = [-2.06, -.78, -1.46], N = [134, 51, 96], K = .06;
+  const H = .045, lo = [-2.06, -.78, -1.46], N = [93, 36, 67], K = .06;
   const at = (i, j, k) => (k * N[1] + j) * N[0] + i, val = new Float32Array(N[0] * N[1] * N[2]);
   for (let k = 0; k < N[2]; k++) for (let j = 0; j < N[1]; j++) for (let i = 0; i < N[0]; i++) val[at(i, j, k)] = sdf(lo[0] + i * H, lo[1] + j * H, lo[2] + k * H, K);
   const cell = new Int32Array(val.length).fill(-1), pts = [], index = [];
@@ -56,10 +57,10 @@ export function build() {
   // 捏成泥的目标形状：先把每个点投到球面上，反复匀开消掉果缝处的折叠，再摊成一滩
   let dir = F(3), swap = F(3);
   pts.forEach(([x, y, z], i) => { const a = x / 1.9, b = y / .72, c = (z + .02) / 1.3, q = 1 / Math.hypot(a, b, c); dir.set([a * q, b * q, c * q], i * 3); });
-  for (let r = 0; r < 120; r++) {
+  for (let r = 0; r < 57; r++) {
     for (let i = 0; i < count; i++) {
       let x = 0, y = 0, z = 0; for (let k = start[i]; k < start[i + 1]; k++) { const j = mesh.next[k] * 3; x += dir[j]; y += dir[j + 1]; z += dir[j + 2]; }
-      const q = 1 / (Math.hypot(x, y, z) || 1); swap[i * 3] = x * q; swap[i * 3 + 1] = y * q; swap[i * 3 + 2] = z * q;
+      const q = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); swap[i * 3] = x * q; swap[i * 3 + 1] = y * q; swap[i * 3 + 2] = z * q;
     }
     [dir, swap] = [swap, dir];
   }

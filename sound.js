@@ -5,7 +5,7 @@ const clamp = v => Math.max(-1, Math.min(1, v));
 
 let ctx, out, dry, wet, dull, buffer, map, nextWet = 0;
 Promise.all([
-  fetch('sounds/squeeze.wav').then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)),
+  fetch('sounds/squeeze.wav', { priority: 'low' }).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(1, 1, 44100).decodeAudioData(b)),
   fetch('sounds/squeeze.json').then(r => r.json()),
 ]).then(([b, m]) => { buffer = b; map = m; }).catch(e => console.error('音效加载失败', e));
 

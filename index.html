@@ -20,15 +20,23 @@
   #win b{font-size:1.5em}
   #win .s{font-size:min(6vw,27px);color:#ffd98a}
   #win .g{font-size:min(4.6vw,21px);animation:bob 1s infinite alternate}
+  #load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#3b2518;color:#ffe9c9;font-weight:800;font-size:min(4.6vw,19px);transition:opacity .3s}
+  #load.off{opacity:0;pointer-events:none}
+  #load span{display:flex;gap:7px}
+  #load i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9c86 0 8%,#e02a1c 26%,#9c0d10 90%);animation:hop .5s infinite alternate ease-in-out}
+  #load i:nth-child(2){animation-delay:.1s}#load i:nth-child(3){animation-delay:.2s}#load i:nth-child(4){animation-delay:.3s}#load i:nth-child(5){animation-delay:.4s}
+  @keyframes hop{to{transform:translateY(-12px)}}
   @keyframes pop{from{transform:scale(.5);opacity:0}}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<!-- 改了任何脚本就把 v=2 整体加一，免得手机拿旧缓存和新文件混着用 -->
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","./bag.js":"./bag.js?v=2","./candy.js":"./candy.js?v=2","./drops.js":"./drops.js?v=2","./fruit.js":"./fruit.js?v=2","./game.js":"./game.js?v=2","./ground.js":"./ground.js?v=2","./haptic.js":"./haptic.js?v=2","./haws.js":"./haws.js?v=2","./mash.js":"./mash.js?v=2","./normals.js":"./normals.js?v=2","./pack.js":"./pack.js?v=2","./sound.js":"./sound.js?v=2","./table.js":"./table.js?v=2","./tea.js":"./tea.js?v=2"}}</script>
 </head>
 <body>
 <div id="vig"></div>
 <div id="hint" class="t">隔着袋子捏一捏</div>
 <div id="win"><div>捏了 <b id="count">0</b> 下，全成泥啦</div><div class="s">又脆又黏，酸甜流心</div><div class="g">点一下，换一袋</div></div>
 <div id="pct">捏碎 0%</div>
-<script type="module" src="game.js"></script>
+<div id="load"><span><i></i><i></i><i></i><i></i><i></i></span>糖葫芦装袋中…</div>
+<script type="module">import './game.js';</script>
 </body>
 </html>
